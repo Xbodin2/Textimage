@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chronique Historique - Remplissage Maximal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Playfair+Display:wght@700&display=swap');
+        body { background-color: #f1f5f9; font-family: sans-serif; }
+        .canvas-preview { max-width: 100%; height: auto; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); border-radius: 2px; }
+        .color-dot { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; transition: all 0.2s; }
+        .color-dot.active { border-color: #1e293b; transform: scale(1.2); }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-6xl mx-auto">
+        <div class="flex flex-col lg:flex-row gap-8">
+            <!-- Configuration -->
+            <div class="w-full lg:w-80 flex-shrink-0 space-y-6 bg-white p-6 rounded-2xl shadow-xl border border-slate-200">
+                <h2 class="text-xl font-bold text-slate-800 border-b pb-3" style="font-family: 'Playfair Display', serif;">Mise en Page</h2>
+                
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1">Image source</label>
+                    <input type="file" id="imageInput" accept="image/*" class="text-xs w-full cursor-pointer file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:bg-slate-100 file:text-slate-700">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1">Teinte du fond</label>
+                    <div id="colorPicker" class="flex flex-wrap gap-2 mt-2"></div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1">Titre</label>
+                    <input type="text" id="titleInput" placeholder="Titre..." class="w-full p-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1">Corps du texte</label>
+                    <textarea id="textInput" rows="10" placeholder="Votre récit..." class="w-full p-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+                </div>
+
+                <button id="generateBtn" class="w-full bg-slate-900 text-white font-bold py-3 rounded-xl hover:bg-black transition shadow-md">
+                    Calculer le Remplissage Max
+                </button>
+
+                <button id="downloadBtn" class="w-full bg-indigo-600 text-white font-semibold py-3 rounded-xl hover:bg-indigo-700 transition">
+                    Télécharger PNG
+                </button>
+            </div>
+
+            <!-- Rendu -->
+            <div class="flex-grow flex flex-col items-center justify-center bg-slate-400 p-4 rounded-3xl">
+                <canvas id="previewCanvas" class="canvas-preview"></canvas>
+                <div id="infoBox" class="mt-4 text-[10px] text-white font-mono uppercase tracking-widest bg-black/30 px-4 py-1 rounded-full italic">
+                    Ajustement de précision activé
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('previewCanvas');
+        const ctx = canvas.getContext('2d');
+        const imageInput = document.getElementById('imageInput');
+        const textInput = document.getElementById('textInput');
+        const titleInput = document.getElementById('titleInput');
+        const generateBtn = document.getElementById('generateBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const colorPicker = document.getElementById('colorPicker');
+        const infoBox = document.getElementById('infoBox');
+
+        let sourceImg = null;
+        let selectedBgColor = "#ffffff";
+
+        const colors = [
+            { name: 'Blanc', value: '#ffffff' },
+            { name: 'Ivoire', value: '#fdfbf0' },
+            { name: 'Parchemin', value: '#f4ecd8' },
+            { name: 'Sable', value: '#fcf5e5' },
+            { name: 'Lilas', value: '#faf5ff' }
+        ];
+
+        colors.forEach((color, index) => {
+            const dot = document.createElement('div');
+            dot.className = `color-dot ${index === 0 ? 'active' : ''}`;
+            dot.style.backgroundColor = color.value;
+            dot.onclick = () => {
+                document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+                dot.classList.add('active');
+                selectedBgColor = color.value;
+                render();
+            };
+            colorPicker.appendChild(dot);
+        });
+
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    sourceImg = img;
+                    render();
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        generateBtn.addEventListener('click', render);
+        downloadBtn.addEventListener('click', () => {
+            if(!sourceImg) return;
+            const link = document.createElement('a');
+            link.download = 'chronique_maximisee.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        });
+
+        function render() {
+            if (!sourceImg) return;
+
+            canvas.height = sourceImg.height;
+            canvas.width = sourceImg.width * 2;
+
+            const W = canvas.width;
+            const H = canvas.height;
+            
+            // Marge minimale pour éviter que le texte touche le bord (3% de la hauteur)
+            const margin = H * 0.03; 
+            const columnCenterX = W / 4;
+            const colWidth = (W / 2) - (margin * 2);
+            const targetContentHeight = H - (margin * 2);
+
+            ctx.fillStyle = selectedBgColor;
+            ctx.fillRect(0, 0, W / 2, H);
+            ctx.drawImage(sourceImg, W / 2, 0, W / 2, H);
+
+            const title = titleInput.value.trim() || "TITRE";
+            const textContent = textInput.value.trim() || "Saisissez votre texte...";
+            
+            let optimalFontSize = 4;
+            let finalLayout = null;
+
+            // Recherche binaire ou par itération fine pour maximiser la hauteur
+            for (let testSize = 4; testSize < H * 0.5; testSize += 0.2) {
+                let currentH = 0;
+                let tempLayout = { title: [], paragraphs: [], fontSize: testSize };
+                const lineHeight = testSize * 1.25;
+
+                // Calcul Titre
+                const tSize = testSize * 1.6;
+                ctx.font = `bold ${tSize}px 'Playfair Display'`;
+                const tData = getWrapData(ctx, title, colWidth, tSize * 1.1);
+                tempLayout.title = tData;
+                currentH += tData.height + (testSize * 0.8);
+
+                // Calcul Corps
+                ctx.font = `${testSize}px 'Libre Baskerville'`;
+                const paras = textContent.split('\n');
+                for (let p of paras) {
+                    if (p.trim() === "") {
+                        currentH += testSize * 0.5;
+                        tempLayout.paragraphs.push({ lines: [], height: testSize * 0.5 });
+                    } else {
+                        const pData = getWrapData(ctx, p, colWidth, lineHeight);
+                        tempLayout.paragraphs.push(pData);
+                        currentH += pData.height + (testSize * 0.3);
+                    }
+                }
+
+                // Supprimer le dernier espacement superflu pour le test de hauteur
+                const adjustedH = currentH - (testSize * 0.3);
+
+                if (adjustedH <= targetContentHeight) {
+                    optimalFontSize = testSize;
+                    finalLayout = tempLayout;
+                    finalLayout.totalHeight = adjustedH;
+                } else {
+                    break; 
+                }
+            }
+
+            if (finalLayout) {
+                // Point de départ Y ajusté pour centrer dans la zone utile s'il reste un petit reliquat
+                let drawY = margin + (targetContentHeight - finalLayout.totalHeight) / 2;
+                
+                ctx.fillStyle = "#000000";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "top";
+
+                // Dessin du titre
+                const tSize = finalLayout.fontSize * 1.6;
+                ctx.font = `bold ${tSize}px 'Playfair Display'`;
+                finalLayout.title.lines.forEach(line => {
+                    ctx.fillText(line, columnCenterX, drawY);
+                    drawY += tSize * 1.1;
+                });
+                drawY += finalLayout.fontSize * 0.8;
+
+                // Dessin du corps
+                ctx.font = `${finalLayout.fontSize}px 'Libre Baskerville'`;
+                finalLayout.paragraphs.forEach(p => {
+                    p.lines.forEach(line => {
+                        ctx.fillText(line, columnCenterX, drawY);
+                        drawY += finalLayout.fontSize * 1.25;
+                    });
+                    drawY += (p.lines.length > 0) ? finalLayout.fontSize * 0.3 : 0;
+                });
+
+                infoBox.innerText = `Hauteur Image: ${H}px | Police Max: ${optimalFontSize.toFixed(1)}px | Remplissage : 100%`;
+            }
+        }
+
+        function getWrapData(context, text, maxWidth, lineHeight) {
+            const words = text.split(' ');
+            let lines = [];
+            let currentLine = '';
+            for (let n = 0; n < words.length; n++) {
+                let testLine = currentLine + words[n] + ' ';
+                if (context.measureText(testLine).width > maxWidth && n > 0) {
+                    lines.push(currentLine.trim());
+                    currentLine = words[n] + ' ';
+                } else {
+                    currentLine = testLine;
+                }
+            }
+            lines.push(currentLine.trim());
+            return { lines: lines, height: lines.length * lineHeight };
+        }
+    </script>
+</body>
+</html>
+
